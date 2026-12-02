@@ -5,9 +5,13 @@ on:
     tags:
       - 'deploy-*'
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
-  image:
-    runs-on: ubuntu-lastest
+  test:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -16,13 +20,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: gradle/actions/setup-gradle@v4
+
       - name: Test
-        run: ./gradlew test
+        working-directory: app
+        run: |
+          chmod +x gradlew
+          ./gradlew test --no-daemon
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lowercase repository owner
+        run: echo "OWNER_LOWER=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
       - name: Login GHCR
         uses: docker/login-action@v3
         with:
-          registry: ghcr.com
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
@@ -30,6 +48,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./app
-          file: Dockerfile
+          file: ./app/Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/shoplite-api:${{ github.ref_name }}
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+          tags: |
+            ghcr.io/${{ env.OWNER_LOWER }}/shoplite-api:${{ github.ref_name }}
+            ghcr.io/${{ env.OWNER_LOWER }}/shoplite-api:latest
